@@ -1,277 +1,261 @@
 package pennywise;
 
-import javax.swing.*;
-import java.awt.*;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
-import java.awt.image.BufferedImage;
+import javafx.animation.PauseTransition;
+import javafx.application.Application;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Scene;
+import javafx.scene.control.Label;
+import javafx.scene.image.WritableImage;
+import javafx.scene.layout.*;
+import javafx.stage.Stage;
+import javafx.util.Duration;
 import java.io.File;
 import java.time.LocalDate;
 
-/** The main PennyWise window: sidebar + the four pages. */
-public class App extends JFrame {
-    static final int W = 1180, H = 760;
+/** The PennyWise app: a phone-shaped window with a bottom tab bar. */
+public class App extends Application {
 
-    final Store store;
+    static final double PHONE_W = 414, PHONE_H = 896;
+
+    Store store;
     Theme theme;
-
-    /** Starts the app: opens the window normally, or takes a screenshot and exits. */
-    static void launch(String[] args) {
-        String shot = null;
-        for (int i = 0; i < args.length - 1; i++) {
-            if (args[i].equalsIgnoreCase("--screenshot")) shot = args[i + 1];
-        }
-        File home;
-        if (shot != null) {
-            // keep check data away from the user's real data
-            home = new File(new File("build"), "pennywise-data");
-        } else {
-            home = new File(System.getProperty("user.home"), ".pennywise");
-        }
-        if (!home.exists()) home.mkdirs();
-        Store store = new Store(home.toPath());
-        if (shot != null) seedDemo(store);
-        final String shotPath = shot;
-        SwingUtilities.invokeLater(() -> new App(store, shotPath).setVisible(true));
-    }
-
-    private final JPanel sidebar = new JPanel();
-    private final JLabel header;
-    private final CardLayout cards = new CardLayout();
-    private final JPanel pages = new JPanel(cards);
-    private final JButton[] navButtons = new JButton[4];
-    private final String[] navNames = {"Records", "Balance", "Overview", "Profile"};
+    private String shotPath;
 
     private RecordsPage recordsPage;
     private BalancePage balancePage;
     private OverviewPage overviewPage;
     private ProfilePage profilePage;
 
-    private final String shotPath;
-    private int framesDrawn = 0;
+    private Stage stage;
+    private BorderPane shell;
+    private VBox contentHolder;
+    private HBox tabBar;
+    private Label headerTitle, headerSubtitle;
+    private final String[] tabs = {"Records", "Balance", "Overview", "Profile"};
+    private String current = "Overview";
 
-    public App(Store store, String shotPath) {
-        this.store = store;
-        this.shotPath = shotPath;
+    @Override
+    public void start(Stage primaryStage) {
+        this.stage = primaryStage;
+        store = AppShell.store;
+        shotPath = AppShell.shotPath;
         applyThemeFromStore();
 
-        setTitle("PennyWise — Financial Tracker" + (store.userName.isEmpty() ? "" :
-                " (" + store.userName + ")"));
-        setSize(W, H);
-        setMinimumSize(new Dimension(900, 600));
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setLocationByPlatform(!isScreenshot());
-        if (isScreenshot()) {
-            // open without taking focus: a non-focusable window never activates
-            setFocusableWindowState(false);
-            setType(Window.Type.UTILITY);
+        shell = new BorderPane();
+        shell.setTop(buildHeader());
+        shell.setCenter(buildContent());
+        shell.setBottom(buildTabBar());
+
+        Scene scene = new Scene(shell, PHONE_W, PHONE_H);
+        primaryStage.setTitle("PennyWise — Financial Tracker");
+        primaryStage.setScene(scene);
+        primaryStage.setMinWidth(360);
+        primaryStage.setMinHeight(600);
+        if (shotPath != null) {
+            // never steal focus during automated checks
+            primaryStage.setAlwaysOnTop(false);
         }
+        primaryStage.show();
 
-        setLayout(new BorderLayout());
-        add(sidebar, BorderLayout.WEST);
-        JPanel content = new JPanel(new BorderLayout());
-        content.setOpaque(false);
-        header = new JLabel();
-        header.setBorder(BorderFactory.createEmptyBorder(0, 4, 12, 4));
-        content.add(header, BorderLayout.NORTH);
-        content.add(pages, BorderLayout.CENTER);
-        add(content, BorderLayout.CENTER);
-
-        buildSidebar();
-        buildPages();
-
-        addComponentListener(new ComponentAdapter() {
-            @Override public void componentShown(ComponentEvent e) { onShown(); }
-        });
-        if (isScreenshot()) {
-            // Keep painting even when the window is never focused.
-            setIgnoreRepaint(false);
-            new javax.swing.Timer(16, e -> repaint()).start();
-        }
+        showTab("Overview");
+        scheduleScreenshot();
     }
-
-    private boolean isScreenshot() { return shotPath != null; }
 
     private void applyThemeFromStore() {
         Theme[] all = Theme.all();
         int i = store.themeIndex;
         if (i < 0 || i >= all.length) i = 0;
         theme = all[i];
-        getContentPane().setBackground(theme.bg);
+        theme.currency = store.currency;
     }
 
-    private void buildPages() {
-        recordsPage = new RecordsPage(this);
-        balancePage = new BalancePage(this);
-        overviewPage = new OverviewPage(this);
-        profilePage = new ProfilePage(this);
-        pages.setOpaque(false);
-        pages.add(recordsPage, "Records");
-        pages.add(balancePage, "Balance");
-        pages.add(overviewPage, "Overview");
-        pages.add(profilePage, "Profile");
-        show("Overview"); // start on the dashboard
+    private VBox buildHeader() {
+        VBox header = new VBox(2);
+        header.setPadding(new Insets(16, 16, 12, 16));
+        header.setStyle("-fx-background-color: " + Ui.hex(theme.card) + ";");
+        headerTitle = new Label("Overview");
+        headerTitle.setStyle("-fx-font-size: 22px; -fx-font-weight: bold;"
+                + "-fx-text-fill: " + Ui.hex(theme.text) + ";");
+        headerSubtitle = new Label("A quick dashboard of your spending.");
+        headerSubtitle.setStyle("-fx-font-size: 12px; -fx-text-fill: "
+                + Ui.hex(theme.textDim) + ";");
+        header.getChildren().addAll(headerTitle, headerSubtitle);
+        return header;
     }
 
-    private void buildSidebar() {
-        sidebar.setBackground(theme.sidebar);
-        sidebar.setPreferredSize(new Dimension(200, 0));
-        sidebar.setLayout(new BoxLayout(sidebar, BoxLayout.Y_AXIS));
+    private Pane buildContent() {
+        contentHolder = new VBox();
+        VBox.setVgrow(contentHolder, Priority.ALWAYS);
+        return contentHolder;
+    }
 
-        JLabel brand = new JLabel("PennyWise") {
-            @Override protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                Theme.polish(g2);
-                g2.setColor(theme.accent);
-                g2.fillOval(8, 10, 34, 34);
-                g2.setColor(Color.WHITE);
-                g2.setFont(Theme.font(Font.BOLD, 17));
-                g2.drawString("P", 21, 34);
-                super.paintComponent(g);
-            }
+    private HBox buildTabBar() {
+        tabBar = new HBox(0);
+        tabBar.setAlignment(Pos.CENTER);
+        tabBar.setStyle("-fx-background-color: " + Ui.hex(theme.card) + ";"
+                + "-fx-border-color: " + Ui.hex(theme.cardBorder) + ";"
+                + "-fx-border-width: 1 0 0 0; -fx-padding: 6 0 8 0;");
+
+        for (String tab : tabs) {
+            VBox tabBtn = new VBox(3);
+            tabBtn.setAlignment(Pos.CENTER);
+            tabBtn.setPadding(new Insets(6, 0, 6, 0));
+            tabBtn.setPrefWidth(PHONE_W / 4);
+            tabBtn.setUserData(tab);
+            Label icon = new Label(iconFor(tab));
+            icon.setStyle("-fx-font-size: 20px;");
+            Label name = new Label(tab);
+            name.setStyle("-fx-font-size: 10.5px;");
+            tabBtn.getChildren().addAll(icon, name);
+            tabBtn.setOnMouseClicked(e -> showTab(tab));
+            tabBtn.setStyle("-fx-cursor: hand; -fx-padding: 6 0 6 0;");
+            tabBtn.setPrefWidth(PHONE_W / 4);
+            tabBtn.setAlignment(Pos.CENTER);
+            tabBar.getChildren().add(tabBtn);
+        }
+        styleTabs();
+        return tabBar;
+    }
+
+    private String iconFor(String tab) {
+        return switch (tab) {
+            case "Records" -> "📝";
+            case "Balance" -> "💰";
+            case "Overview" -> "📊";
+            default -> "⚙️";
         };
-        brand.setAlignmentX(Component.LEFT_ALIGNMENT);
-        brand.setBorder(BorderFactory.createEmptyBorder(0, 12, 4, 0));
-        brand.setForeground(Color.WHITE);
-        brand.setFont(Theme.font(Font.BOLD, 19));
-        sidebar.add(Box.createVerticalStrut(16));
-        sidebar.add(brand);
-        sidebar.add(Box.createVerticalStrut(24));
+    }
 
-        for (int i = 0; i < navNames.length; i++) {
-            final String name = navNames[i];
-            JButton b = new JButton(name) {
-                @Override public void paintComponent(Graphics g) {
-                    if (App.this.isSelected(this)) {
-                        g.setColor(new Color(255, 255, 255, 30));
-                        g.fillRect(0, 0, getWidth(), getHeight());
-                        g.setColor(theme.accent);
-                        g.fillRect(0, 0, 4, getHeight());
+    private void styleTabs() {
+        for (var node : tabBar.getChildren()) {
+            if (node instanceof VBox tabBtn) {
+                String tab = (String) tabBtn.getUserData();
+                boolean sel = tab.equals(current);
+                tabBtn.setStyle((sel
+                        ? "-fx-background-color: " + theme.toRgba(theme.accent, 0.12) + ";"
+                        : "-fx-background-color: transparent;")
+                        + "-fx-cursor: hand; -fx-padding: 6 0 6 0;"
+                        + "-fx-background-radius: 12;");
+                for (var child : tabBtn.getChildren()) {
+                    if (child instanceof Label l) {
+                        l.setStyle("-fx-font-size: " + ("📊💰".contains(l.getText()) ? 20 : 10.5)
+                                + "px; -fx-text-fill: "
+                                + Ui.hex(sel ? theme.accent : theme.textDim) + ";");
+                        if (l.getText().equals(tab)) {
+                            l.setStyle("-fx-font-size: 10.5px; -fx-font-weight: "
+                                    + (sel ? "bold" : "normal") + "; -fx-text-fill: "
+                                    + Ui.hex(sel ? theme.accent : theme.textDim) + ";");
+                        } else {
+                            l.setStyle("-fx-font-size: 20px; -fx-text-fill: "
+                                    + Ui.hex(sel ? theme.accent : theme.textDim) + ";");
+                        }
                     }
-                    super.paintComponent(g);
                 }
-            };
-            boolean sel = isSelected(b);
-            b.setForeground(sel ? Color.WHITE : theme.sidebarText);
-            b.setOpaque(false);
-            b.setFocusPainted(false);
-            b.setBorder(BorderFactory.createEmptyBorder(10, 24, 10, 8));
-            b.setFont(Theme.font(sel ? Font.BOLD : Font.PLAIN, 14));
-            b.setHorizontalAlignment(SwingConstants.LEFT);
-            b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            b.addActionListener(e -> show(name));
-            navButtons[i] = b;
-            b.setAlignmentX(Component.LEFT_ALIGNMENT);
-            sidebar.add(b);
-            sidebar.add(Box.createVerticalStrut(6));
+            }
         }
-
-        sidebar.add(Box.createVerticalGlue());
-        JLabel version = new JLabel("PennyWise 1.0  •  Java Swing");
-        version.setForeground(new Color(0x6b7889));
-        version.setFont(Theme.font(Font.PLAIN, 11));
-        version.setBorder(BorderFactory.createEmptyBorder(0, 24, 14, 0));
-        sidebar.add(version);
     }
 
-    private boolean isSelected(JButton b) {
-        int i = java.util.Arrays.asList(navButtons).indexOf(b);
-        return i >= 0 && navNames[i].equals(current);
-    }
-
-    private String current = "";
-
-    private void show(String name) {
+    void showTab(String name) {
         current = name;
-        cards.show(pages, name);
-        String subtitle = switch (name) {
-            case "Records" -> "Every transaction, entered by hand or imported from a bank e-statement.";
-            case "Balance" -> "Your money now, how it moved, and what to do next.";
-            case "Overview" -> "A quick dashboard of your spending.";
-            default -> "Settings for you and the app.";
-        };
-        header.setText("<html><div style='font-size:20px; font-weight:bold'>"
-                + name + "</div><div style='font-size:12px; color:#6b7889'>"
-                + subtitle + "</div></html>");
-        header.setForeground(theme.text);
-        header.setFont(Theme.font(Font.BOLD, 20));
-        for (JButton b : navButtons) b.repaint();
         switch (name) {
-            case "Records" -> recordsPage.refresh();
-            case "Balance" -> balancePage.refresh();
-            case "Overview" -> overviewPage.refresh();
-            default -> profilePage.refresh();
+            case "Records" -> {
+                if (recordsPage == null) recordsPage = new RecordsPage(this);
+                contentHolder.getChildren().setAll(recordsPage.getRoot());
+                headerTitle.setText("Records");
+                headerSubtitle.setText("Every transaction, entered by hand or imported.");
+            }
+            case "Balance" -> {
+                if (balancePage == null) balancePage = new BalancePage(this);
+                contentHolder.getChildren().setAll(balancePage.getRoot());
+                headerTitle.setText("Balance");
+                headerSubtitle.setText("Your money now, how it moved, and what to do next.");
+            }
+            case "Overview" -> {
+                if (overviewPage == null) overviewPage = new OverviewPage(this);
+                contentHolder.getChildren().setAll(overviewPage.getRoot());
+                headerTitle.setText("Overview");
+                headerSubtitle.setText("A quick dashboard of your spending.");
+            }
+            default -> {
+                if (profilePage == null) profilePage = new ProfilePage(this);
+                contentHolder.getChildren().setAll(profilePage.getRoot());
+                headerTitle.setText("Profile");
+                headerSubtitle.setText("Settings for you and the app.");
+            }
         }
+        getPage(name).refresh();
+        styleTabs();
     }
 
-    private void onShown() {
-        if (isScreenshot()) {
-            // save a shot after about 120 frames of drawing, then exit
-            final Timer t = new Timer(80, null);
-            t.addActionListener(e -> {
-                framesDrawn++;
-                if (framesDrawn >= 120) {
-                    t.stop();
-                    saveShot();
-                }
-            });
-            t.start();
-        }
+    private Page getPage(String name) {
+        return switch (name) {
+            case "Records" -> recordsPage;
+            case "Balance" -> balancePage;
+            case "Overview" -> overviewPage;
+            default -> profilePage;
+        };
     }
-
-    private void saveShot() {
-        try {
-            BufferedImage img = new BufferedImage(getWidth(), getHeight(),
-                    BufferedImage.TYPE_INT_RGB);
-            paint(img.getGraphics());
-            javax.imageio.ImageIO.write(img, "png", new File(shotPath));
-        } catch (Exception ignored) {
-        } finally {
-            System.exit(0);
-        }
-    }
-
-    // ----- things the pages tell us about -----
 
     void dataChanged() {
-        balancePage.refresh();
-        overviewPage.refresh();
+        if (balancePage != null) balancePage.refresh();
+        if (overviewPage != null) overviewPage.refresh();
     }
 
     void themeChanged() {
         rebuildAll();
     }
 
-    void currencyChanged(String symbol) {
-        store.currency = symbol;
-        store.save();
-        balancePage.refresh();
-        overviewPage.refresh();
-        recordsPage.refresh();
-    }
-
-    void titleChanged() { refreshTitle(); }
-
-    /** Money formatted with the user's chosen currency symbol. */
-    String money(double v) {
-        return (v < 0 ? "-" : "") + store.currency
-                + String.format(java.util.Locale.US, "%,.2f", Math.abs(v));
-    }
-
-    private void refreshTitle() {
-        setTitle("PennyWise — Financial Tracker (" + store.userName + ")");
+    void refreshTitle() {
+        stage.setTitle("PennyWise — Financial Tracker (" + store.userName + ")");
     }
 
     private void rebuildAll() {
+        recordsPage = null;
+        balancePage = null;
+        overviewPage = null;
+        profilePage = null;
         applyThemeFromStore();
-        getContentPane().removeAll();
-        buildSidebar();
-        buildPages();
-        revalidate();
-        repaint();
+        shell.setTop(buildHeader());
+        shell.setBottom(buildTabBar());
+        showTab(current);
     }
 
-    // ----- demo data so a fresh app isn't empty -----
+    Stage getStage() { return stage; }
+
+    // ----- screenshot mode -----
+
+    private void scheduleScreenshot() {
+        if (shotPath == null) return;
+        PauseTransition shot = new PauseTransition(Duration.millis(2500));
+        shot.setOnFinished(e -> {
+            try {
+                WritableImage img = new WritableImage(
+                        (int) stage.getWidth(), (int) stage.getHeight());
+                shell.snapshot(null, img);
+                java.io.ByteArrayOutputStream bytes = null;
+                // write the PNG directly from the JavaFX image
+                java.awt.image.BufferedImage awt =
+                        new java.awt.image.BufferedImage((int) img.getWidth(),
+                                (int) img.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                var reader = img.getPixelReader();
+                for (int y = 0; y < (int) img.getHeight(); y++) {
+                    for (int x = 0; x < (int) img.getWidth(); x++) {
+                        awt.setRGB(x, y, reader.getArgb(x, y));
+                    }
+                }
+                javax.imageio.ImageIO.write(awt, "png", new java.io.File(shotPath));
+                System.out.println("Saved screenshot to " + shotPath);
+            } catch (Exception ex) {
+                ex.printStackTrace();
+            } finally {
+                javafx.application.Platform.exit();
+            }
+        });
+        shot.play();
+    }
+
+    // ----- demo data -----
 
     static void seedDemo(Store s) {
         if (!s.tx.isEmpty()) return;
@@ -288,5 +272,11 @@ public class App extends JFrame {
         s.add(today.minusDays(3), Transaction.Type.INCOME, "Investment", "Dividend", 120);
         s.add(today.minusDays(2), Transaction.Type.EXPENSE, "Shopping", "New shoes", 189.99);
         s.add(today.minusDays(1), Transaction.Type.EXPENSE, "Food", "Coffee", 18.70);
+    }
+
+    /** Main thread helper: holds what start() needs before JavaFX starts. */
+    public static class AppShell {
+        static Store store;
+        static String shotPath;
     }
 }

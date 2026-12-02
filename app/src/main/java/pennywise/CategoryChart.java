@@ -1,86 +1,92 @@
 package pennywise;
 
-import javax.swing.*;
-import java.awt.*;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.paint.Color;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontWeight;
 import java.util.Map;
 
-/** A doughnut chart showing where the money goes, by category. */
-public class CategoryChart extends JComponent {
+/** A doughnut chart of spending by category, on a JavaFX canvas. */
+public class CategoryChart extends Canvas {
     private Map<String, Double> data = Map.of();
     private Theme theme;
 
     private static final Color[] PALETTE = {
-            new Color(0x4f9cf9), new Color(0x3ddc97), new Color(0xf6b93b),
-            new Color(0xef5350),  new Color(0xa55eea), new Color(0x00b8a9),
-            new Color(0xff7849),  new Color(0x5c6bc0), new Color(0xc9d1d9),
-            new Color(0xe84393),  new Color(0x88c999), new Color(0x706fd3),
+            Color.web("#4f9cf9"), Color.web("#3ddc97"), Color.web("#f6b93b"),
+            Color.web("#ef5350"), Color.web("#a55eea"), Color.web("#00b8a9"),
+            Color.web("#ff7849"), Color.web("#5c6bc0"), Color.web("#c9d1d9"),
+            Color.web("#e84393"), Color.web("#88c999"), Color.web("#706fd3"),
     };
+
+    public CategoryChart() {
+        widthProperty().addListener((o, ov, nv) -> draw());
+        heightProperty().addListener((o, ov, nv) -> draw());
+    }
 
     public void setData(Map<String, Double> data, Theme theme) {
         this.data = data;
         this.theme = theme;
-        repaint();
+        draw();
     }
 
-    @Override
-    protected void paintComponent(Graphics g0) {
+    private void draw() {
         if (theme == null) return;
-        Graphics2D g = (Graphics2D) g0.create();
-        Theme.polish(g);
-        int w = getWidth(), h = getHeight();
-        g.setColor(theme.card);
+        double w = getWidth(), h = getHeight();
+        if (w < 10 || h < 10) return;
+        GraphicsContext g = getGraphicsContext2D();
+        g.clearRect(0, 0, w, h);
+        g.setFill(theme.card);
         g.fillRect(0, 0, w, h);
 
         if (data.isEmpty()) {
-            g.setColor(theme.textDim);
-            g.setFont(Theme.font(Font.PLAIN, 13));
-            g.drawString("No expenses yet.", 20, h / 2);
-            g.dispose();
+            g.setFill(theme.textDim);
+            g.setFont(Font.font(13));
+            g.fillText("No expenses yet.", 20, h / 2);
             return;
         }
 
         double total = 0;
         for (double v : data.values()) total += v;
 
-        int legendW = 150;
-        int ringCx = (w - legendW) / 2, ringCy = h / 2;
-        int outer = Math.min(w - legendW - 40, h - 40);
-        int inner = (int) (outer * 0.58);
-
         // ring
+        double outer = Math.min(w - 8, h - 8);
+        double ringCx = (w - outer / 2) / 2 - outer / 4 + outer / 2; // centered
+        ringCx = w / 2;
+        double ringCy = h / 2;
+        double inner = outer * 0.60;
+
         double start = -90;
         int i = 0;
         for (Map.Entry<String, Double> e : data.entrySet()) {
             double ang = 360.0 * e.getValue() / total;
-            Color c = PALETTE[i % PALETTE.length];
-            g.setColor(c);
+            g.setFill(PALETTE[i % PALETTE.length]);
             g.fillArc(ringCx - outer / 2, ringCy - outer / 2, outer, outer,
-                    (int) Math.round(start), (int) Math.ceil(ang));
+                    start, ang, javafx.scene.shape.ArcType.ROUND);
             start += ang;
             i++;
         }
-        // hole
-        g.setColor(theme.card);
+        // hole + total in the middle
+        g.setFill(theme.card);
         g.fillOval(ringCx - inner / 2, ringCy - inner / 2, inner, inner);
-        g.setColor(theme.text);
-        g.setFont(Theme.font(Font.BOLD, 15));
+        g.setFill(theme.text);
+        g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 14));
         String t = String.format("RM%.0f", total);
-        g.drawString(t, ringCx - g.getFontMetrics().stringWidth(t) / 2, ringCy + 5);
+        g.fillText(t, ringCx - 30, ringCy + 5);
 
-        // legend
-        int lx = w - legendW, ly = 16;
-        g.setFont(Theme.font(Font.PLAIN, 12));
+        // legend under the ring
+        g.setFont(Font.font(11));
+        double ly = h - Math.min(20 * data.size() + 4, h - outer / 2) + 12;
+        double lx = 16;
         i = 0;
         for (Map.Entry<String, Double> e : data.entrySet()) {
-            Color c = PALETTE[i % PALETTE.length];
-            g.setColor(c);
+            g.setFill(PALETTE[i % PALETTE.length]);
             g.fillRect(lx, ly, 10, 10);
-            g.setColor(theme.text);
+            g.setFill(theme.text);
             String pct = String.format("%.0f%%", 100.0 * e.getValue() / total);
-            g.drawString(e.getKey() + "  " + pct, lx + 16, ly + 10);
+            g.fillText(e.getKey() + "  " + pct, lx + 16, ly + 10);
             ly += 20;
             i++;
         }
-        g.dispose();
     }
 }

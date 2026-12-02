@@ -1,171 +1,142 @@
 package pennywise;
 
-import javax.swing.*;
-import java.awt.*;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.scene.text.FontWeight;
+import java.util.ArrayList;
+import java.util.List;
 
-/** Page 4: settings — name, theme, savings goal, data reset. */
-public class ProfilePage extends JPanel {
+/** Tab 4: settings — name, theme, currency, data reset. */
+public class ProfilePage implements Page {
     private final App app;
-    private final JTextField nameField;
-    private final JLabel hello;
-    private final JComboBox<String> themeCombo;
-    private final JComboBox<String> currencyCombo;
-    private final JCheckBox notificationsCheck, soundsCheck;
+    private VBox root;
+    private TextField nameField;
+    private ComboBox<String> themeCombo, currencyCombo;
+    private CheckBox notificationsCheck, soundsCheck;
+    private Label hello, saved;
 
     public ProfilePage(App app) {
         this.app = app;
-        setLayout(new BorderLayout(0, 12));
-        setOpaque(false);
+        build();
+    }
 
-        JPanel card = Ui.card(app.theme, "Your profile & app settings");
-        JPanel form = new JPanel(new GridBagLayout());
-        form.setOpaque(false);
-        GridBagConstraints gc = new GridBagConstraints();
-        gc.insets = new Insets(8, 8, 8, 8);
-        gc.fill = GridBagConstraints.HORIZONTAL;
-        gc.weightx = 1;
+    private void build() {
+        root = new VBox(10);
+        root.setPadding(new Insets(12));
 
-        hello = Ui.label(app.theme, "Hello, " + app.store.userName + "!", Font.BOLD, 16, app.theme.accent);
-        gc.gridx = 0; gc.gridy = 0; gc.gridwidth = 2;
-        form.add(hello, gc);
+        VBox card = Ui.card(app.theme, "Your profile & app settings");
+
+        hello = Ui.label("Hello, " + app.store.userName + "!", app.theme, FontWeight.BOLD, 17);
+        hello.setTextFill(app.theme.accent);
+        card.getChildren().add(hello);
 
         nameField = Ui.field(app.theme, app.store.userName);
-        final JLabel saved = Ui.dim(app.theme, " ", 12f);
-        JButton save = Ui.button(app.theme, "Save name", true);
-        save.addActionListener(e -> {
+        Button save = Ui.primary(app.theme, "Save name");
+        save.setOnAction(e -> {
             String n = nameField.getText().trim();
             if (!n.isEmpty()) {
                 app.store.userName = n;
                 app.store.save();
                 hello.setText("Hello, " + n + "!");
                 saved.setText("Saved!");
-                app.titleChanged();
+                app.refreshTitle();
             }
         });
-        int row = 1;
+        card.getChildren().addAll(Ui.dim("Display name", app.theme, 12), nameField, save);
 
-        gc.gridwidth = 1;
-        gc.gridx = 0; gc.gridy = row;
-        form.add(Ui.dim(app.theme, "Display name", 12.5f), gc);
-        JPanel nameRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        nameRow.setOpaque(false);
-        nameField.setPreferredSize(new Dimension(200, 30));
-        nameRow.add(nameField);
-        nameRow.add(save);
-        gc.gridx = 1;
-        form.add(nameRow, gc);
-        row++;
-
-        gc.gridx = 0; gc.gridy = row; gc.gridwidth = 2;
-        form.add(saved, gc);
-        row++;
+        saved = Ui.dim(" ", app.theme, 12);
+        card.getChildren().add(saved);
 
         themeCombo = Ui.combo(app.theme, themeNames());
-        themeCombo.addActionListener(e -> {
-            int i = themeCombo.getSelectedIndex();
+        themeCombo.getSelectionModel().select(Math.max(0, app.store.themeIndex));
+        themeCombo.getSelectionModel().selectedItemProperty().addListener((o, ov, nv) -> {
+            int i = themeCombo.getSelectionModel().getSelectedIndex();
             if (i >= 0 && i != app.store.themeIndex) {
                 app.store.themeIndex = i;
                 app.store.save();
                 app.themeChanged();
             }
         });
-        gc.gridx = 0; gc.gridy = row;
-        form.add(Ui.dim(app.theme, "App theme (applies instantly)", 12.5f), gc);
-        gc.gridx = 1;
-        form.add(themeCombo, gc);
-        row++;
+        card.getChildren().addAll(Ui.dim("App theme (applies instantly)", app.theme, 12), themeCombo);
 
-        currencyCombo = Ui.combo(app.theme, new String[]{"RM", "$", "€", "£"});
-        currencyCombo.setSelectedItem(app.store.currency);
-        currencyCombo.addActionListener(e -> app.currencyChanged(
-                (String) currencyCombo.getSelectedItem()));
-        gc.gridx = 0; gc.gridy = row;
-        form.add(Ui.dim(app.theme, "Currency symbol", 12.5f), gc);
-        gc.gridx = 1;
-        form.add(currencyCombo, gc);
-        row++;
+        currencyCombo = Ui.combo(app.theme, "RM", "$", "€", "£");
+        currencyCombo.getSelectionModel().select(app.store.currency);
+        currencyCombo.getSelectionModel().selectedItemProperty().addListener((o, ov, nv) -> {
+            app.store.currency = nv;
+            app.store.save();
+            app.dataChanged();
+        });
+        card.getChildren().addAll(Ui.dim("Currency symbol", app.theme, 12), currencyCombo);
 
-        notificationsCheck = new JCheckBox("Remind me to record my spending");
-        settingsStyle(notificationsCheck);
-        soundsCheck = new JCheckBox("Play a sound when a record is saved");
-        settingsStyle(soundsCheck);
-        gc.gridx = 0; gc.gridy = row; gc.gridwidth = 2;
-        form.add(notificationsCheck, gc);
-        row++;
-        gc.gridx = 0; gc.gridy = row;
-        form.add(soundsCheck, gc);
-        row++;
+        notificationsCheck = new CheckBox("Remind me to record my spending");
+        soundsCheck = new CheckBox("Play a sound when a record is saved");
+        for (CheckBox c : new CheckBox[]{notificationsCheck, soundsCheck}) {
+            c.setTextFill(app.theme.text);
+            c.setStyle("-fx-text-fill: " + Ui.hex(app.theme.text) + ";");
+        }
+        card.getChildren().addAll(notificationsCheck, soundsCheck);
 
-        gc.gridx = 0; gc.gridy = row; gc.gridwidth = 2;
-        form.add(saved, gc);
-        row++;
+        Separator sep = new Separator();
+        card.getChildren().add(sep);
 
-        JSeparator sep = new JSeparator();
-        sep.setForeground(app.theme.cardBorder);
-        gc.gridx = 0; gc.gridy = row; gc.gridwidth = 2; gc.fill = GridBagConstraints.HORIZONTAL;
-        form.add(sep, gc);
-        row++;
+        Label danger = Ui.label("Danger zone", app.theme, FontWeight.BOLD, 13);
+        danger.setTextFill(app.theme.red);
+        card.getChildren().add(danger);
 
-        JLabel danger = Ui.label(app.theme, "Danger zone", Font.BOLD, 13, app.theme.red);
-        gc.gridx = 0; gc.gridy = row; gc.gridwidth = 2;
-        form.add(danger, gc);
-        row++;
-
-        JButton reset = Ui.button(app.theme, "Delete all records", false);
-        reset.setBackground(new Color(app.theme.red.getRed(), app.theme.red.getGreen(),
-                app.theme.red.getBlue(), 40));
-        reset.setForeground(app.theme.red);
-        reset.addActionListener(e -> {
-            int r = JOptionPane.showConfirmDialog(this,
+        Button reset = Ui.danger(app.theme, "Delete all records");
+        reset.setFont(javafx.scene.text.Font.font("Segoe UI", FontWeight.BOLD, 14));
+        reset.setMinHeight(44);
+        reset.setMaxWidth(Double.MAX_VALUE);
+        reset.setOnAction(e -> {
+            Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
                     "Delete every transaction? This cannot be undone.",
-                    "Delete all records", JOptionPane.YES_NO_OPTION,
-                    JOptionPane.WARNING_MESSAGE);
-            if (r == JOptionPane.YES_OPTION) {
+                    ButtonType.YES, ButtonType.NO);
+            alert.setHeaderText("Delete all records");
+            alert.setTitle("PennyWise");
+            java.util.Optional<ButtonType> r = alert.showAndWait();
+            if (r.isPresent() && r.get() == ButtonType.YES) {
                 app.store.tx.clear();
                 app.store.save();
                 app.dataChanged();
                 saved.setText("All records deleted.");
             }
         });
-        JPanel resetRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        resetRow.setOpaque(false);
-        resetRow.add(reset);
-        gc.gridx = 0; gc.gridy = row; gc.gridwidth = 2;
-        form.add(resetRow, gc);
+        card.getChildren().add(reset);
 
-        card.add(form, BorderLayout.CENTER);
+        // plain-string settings row label, kept identical to the swing version
+        card.getChildren().add(Ui.dim(" ", app.theme, 1));
 
-        JPanel aboutCard = Ui.card(app.theme, "About PennyWise");
-        aboutCard.add(BorderLayout.CENTER, new JLabel("<html><div style='width:600px'>"
-                + "PennyWise — a pure-Java financial tracker (Java Swing, no external libraries)."
-                + "<br>Source code: <b>src/main/java/pennywise/</b> in the project folder — "
-                + "13 plain Java files, one class each. Build: <b>mvn -DskipTests package</b>."
-                + "</div></html>") {{
-            setForeground(app.theme.textDim);
-            setFont(Theme.font(Font.PLAIN, 12f));
-        }});
-        add(card, BorderLayout.NORTH);
-        add(aboutCard, BorderLayout.SOUTH);
-    }
+        VBox about = Ui.card(app.theme, "About PennyWise");
+        Label aboutText = Ui.label(
+                "PennyWise — a pure-Java financial tracker.\n"
+                + "JavaFX mobile-style UI, no external libraries beyond JavaFX.\n"
+                + "Source code: src/main/java/pennywise/ — 12 files, one class each.",
+                app.theme, FontWeight.NORMAL, 12);
+        aboutText.setTextFill(app.theme.textDim);
+        about.getChildren().add(aboutText);
 
-    private void settingsStyle(JCheckBox c) {
-        c.setOpaque(false);
-        c.setForeground(app.theme.text);
-        c.setFont(Theme.font(Font.PLAIN, 12.5f));
-        c.setFocusPainted(false);
+        VBox content = new VBox(10, card, about);
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.setFitToWidth(true);
+        scroll.setStyle("-fx-background: transparent; -fx-background-color: transparent;");
+        root.getChildren().add(scroll);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
     }
 
     private String[] themeNames() {
-        String[] names = new String[Theme.all().length];
-        for (int i = 0; i < names.length; i++) names[i] = Theme.all()[i].name;
-        return names;
+        List<String> names = new ArrayList<>();
+        for (Theme t : Theme.all()) names.add(t.name);
+        return names.toArray(new String[0]);
     }
 
     public void refresh() {
-        themeCombo.setSelectedIndex(Math.max(0, Math.min(Theme.all().length - 1,
-                app.store.themeIndex)));
         hello.setText("Hello, " + app.store.userName + "!");
+        themeCombo.getSelectionModel().select(Math.max(0,
+                Math.min(Theme.all().length - 1, app.store.themeIndex)));
+        currencyCombo.getSelectionModel().select(app.store.currency);
     }
 
-    public void applyTheme(Theme th) {}
+    public VBox getRoot() { return root; }
 }

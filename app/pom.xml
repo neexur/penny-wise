@@ -10,19 +10,68 @@
     <packaging>jar</packaging>
 
     <name>PennyWise Financial Tracker</name>
-    <description>A pure-Java financial tracker (Swing, no external libraries).</description>
+    <description>A pure-Java financial tracker, mobile-first JavaFX UI.</description>
 
     <properties>
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <main.class>pennywise.Main</main.class>
+        <javafx.version>21.0.5</javafx.version>
     </properties>
+
+    <dependencies>
+        <!-- JavaFX UI toolkit, pulled from Maven Central -->
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-controls</artifactId>
+            <version>${javafx.version}</version>
+        </dependency>
+    </dependencies>
 
     <build>
         <finalName>PennyWise</finalName>
         <plugins>
-            <!-- Make the jar runnable: java -jar PennyWise.jar -->
+            <!-- Unpack the JavaFX platform jars (classes + native libraries)
+                 into target/classes so the final jar is self-contained:
+                 java -jar target/PennyWise.jar just works. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.7.1</version>
+                <executions>
+                    <execution>
+                        <id>unpack-javafx</id>
+                        <phase>prepare-package</phase>
+                        <goals><goal>unpack</goal></goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>org.openjfx</groupId>
+                                    <artifactId>javafx-base</artifactId>
+                                    <version>${javafx.version}</version>
+                                    <classifier>${javafx.classifier}</classifier>
+                                    <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>org.openjfx</groupId>
+                                    <artifactId>javafx-graphics</artifactId>
+                                    <version>${javafx.version}</version>
+                                    <classifier>${javafx.classifier}</classifier>
+                                    <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>org.openjfx</groupId>
+                                    <artifactId>javafx-controls</artifactId>
+                                    <version>${javafx.version}</version>
+                                    <classifier>${javafx.classifier}</classifier>
+                                    <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
@@ -37,4 +86,23 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- JavaFX ships a platform jar with native libraries; pick at build time -->
+        <profile>
+            <id>win</id>
+            <activation><os><family>windows</family></os></activation>
+            <properties><javafx.classifier>win</javafx.classifier></properties>
+        </profile>
+        <profile>
+            <id>mac</id>
+            <activation><os><family>mac</family></os></activation>
+            <properties><javafx.classifier>mac</javafx.classifier></properties>
+        </profile>
+        <profile>
+            <id>linux</id>
+            <activation><os><family>unix</family></os></activation>
+            <properties><javafx.classifier>linux</javafx.classifier></properties>
+        </profile>
+    </profiles>
 </project>

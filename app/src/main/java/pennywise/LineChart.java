@@ -1,40 +1,44 @@
 package pennywise;
 
-import javax.swing.*;
-import java.awt.*;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.paint.Color;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontWeight;
 import java.util.List;
 
-/** A line chart of the balance over time, drawn with plain Java 2D. */
-public class LineChart extends JComponent {
-    private List<double[]> points = List.of(); // {epochDay, value}
+/** A line chart of the balance over time, drawn on a JavaFX canvas. */
+public class LineChart extends Canvas {
+    private List<double[]> points = List.of();
     private String title = "";
     private Theme theme;
+    private double[] minMax = new double[]{0, 1};
+
+    public LineChart() {
+        widthProperty().addListener((o, ov, nv) -> draw());
+        heightProperty().addListener((o, ov, nv) -> draw());
+    }
 
     public void setData(List<double[]> points, String title, Theme theme) {
         this.points = points;
         this.title = title;
         this.theme = theme;
-        repaint();
+        draw();
     }
 
-    @Override
-    protected void paintComponent(Graphics g0) {
+    private void draw() {
         if (theme == null) return;
-        Graphics2D g = (Graphics2D) g0.create();
-        Theme.polish(g);
-        int w = getWidth(), h = getHeight();
-        int padL = 64, padR = 16, padT = 14, padB = 30;
-        int cw = w - padL - padR, ch = h - padT - padB;
-
-        g.setColor(theme.card);
+        double w = getWidth(), h = getHeight();
+        if (w < 10 || h < 10) return;
+        GraphicsContext g = getGraphicsContext2D();
+        g.clearRect(0, 0, w, h);
+        g.setFill(theme.card);
         g.fillRect(0, 0, w, h);
 
         if (points.isEmpty()) {
-            g.setColor(theme.textDim);
-            g.setFont(Theme.font(Font.PLAIN, 13));
-            g.drawString("No data yet — add transactions on the Records page.",
-                    (w - g.getFontMetrics().stringWidth("No data yet — add transactions on the Records page.")) / 2, h / 2);
-            g.dispose();
+            g.setFill(theme.textDim);
+            g.setFont(Font.font(13));
+            g.fillText("No data yet — add transactions on the Records tab.", 20, h / 2);
             return;
         }
 
@@ -49,73 +53,79 @@ public class LineChart extends JComponent {
         if (maxV < 0) maxV = 0;
         long span = Math.max(1, maxD - minD);
 
+        double padL = 56, padR = 12, padT = 26, padB = 26;
+        double cw = w - padL - padR, ch = h - padT - padB;
+
         // grid + y labels
-        g.setFont(Theme.font(Font.PLAIN, 11));
+        g.setFont(Font.font(11));
         for (int i = 0; i <= 4; i++) {
             double v = minV + (maxV - minV) * i / 4.0;
-            int y = padT + ch - (int) Math.round(ch * i / 4.0);
-            g.setColor(theme.cardBorder);
-            g.drawLine(padL, y, padL + cw, y);
-            g.setColor(theme.textDim);
-            String lbl = money(v);
-            g.drawString(lbl, padL - 8 - g.getFontMetrics().stringWidth(lbl), y + 4);
+            double y = padT + ch - ch * i / 4.0;
+            g.setStroke(theme.cardBorder);
+            g.strokeLine(padL, y, padL + cw, y);
+            g.setFill(theme.textDim);
+            g.fillText(money(v), 6, y + 4);
         }
 
         // zero line
         if (minV < 0 && maxV > 0) {
-            int y0 = padT + ch - (int) Math.round(ch * (0 - minV) / (maxV - minV));
-            g.setColor(theme.red);
-            g.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
-                    10f, new float[]{4, 4}, 0f));
-            g.drawLine(padL, y0, padL + cw, y0);
-            g.setStroke(new BasicStroke(1f));
+            double y0 = padT + ch - ch * (0 - minV) / (maxV - minV);
+            g.setStroke(theme.red);
+            g.setLineWidth(1);
+            g.setLineDashes(6, 6);
+            g.strokeLine(padL, y0, padL + cw, y0);
+            g.setLineDashes();
         }
 
-        // x labels: first, middle, last date
-        g.setColor(theme.textDim);
+        // x labels
+        g.setFill(theme.textDim);
         for (int i = 0; i <= 2; i++) {
             long d = minD + span * i / 2;
             String lbl = java.time.LocalDate.ofEpochDay(d).toString();
-            int x = padL + (int) Math.round(cw * i / 2.0);
-            if (i == 0) { /* left aligned */ }
-            else if (i == 2) x -= g.getFontMetrics().stringWidth(lbl);
-            else x -= g.getFontMetrics().stringWidth(lbl) / 2;
-            g.drawString(lbl, x, h - 8);
+            double x = padL + cw * i / 2.0;
+            if (i == 2) x -= 60;
+            else if (i == 1) x -= 30;
+            g.fillText(lbl, x, h - 6);
         }
 
-        // area fill + line
+        // area + line
         int n = points.size();
-        int[] xs = new int[n], ys = new int[n];
+        double[] xs = new double[n], ys = new double[n];
         for (int i = 0; i < n; i++) {
             double[] p = points.get(i);
-            xs[i] = padL + (int) Math.round(cw * (p[0] - minD) / (double) span);
-            ys[i] = padT + ch - (int) Math.round(ch * (p[1] - minV) / (maxV - minV));
+            xs[i] = padL + cw * (p[0] - minD) / (double) span;
+            ys[i] = padT + ch - ch * (p[1] - minV) / (maxV - minV);
         }
         if (n >= 2) {
-            g.setColor(theme.accentSoft);
-            g.fillPolygon(xs, ys, n);
+            g.setFill(new Color(theme.accent.getRed(), theme.accent.getGreen(),
+                    theme.accent.getBlue(), 0.15));
+            g.beginPath();
+            g.moveTo(xs[0], ys[0]);
+            for (int i = 1; i < n; i++) g.lineTo(xs[i], ys[i]);
+            g.lineTo(xs[n - 1], padT + ch);
+            g.lineTo(xs[0], padT + ch);
+            g.closePath();
+            g.fill();
         }
-        g.setColor(theme.accent);
-        g.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        if (n == 1) {
-            g.fillOval(xs[0] - 3, ys[0] - 3, 6, 6);
-        } else {
-            g.drawPolyline(xs, ys, n);
-            g.fillOval(xs[n - 1] - 4, ys[n - 1] - 4, 8, 8);
-        }
+        g.setStroke(theme.accent);
+        g.setLineWidth(2.4);
+        g.beginPath();
+        g.moveTo(xs[0], ys[0]);
+        for (int i = 1; i < n; i++) g.lineTo(xs[i], ys[i]);
+        g.stroke();
+        g.setFill(theme.accent);
+        g.fillOval(xs[n - 1] - 4, ys[n - 1] - 4, 8, 8);
 
         // title
         if (!title.isEmpty()) {
-            g.setColor(theme.text);
-            g.setFont(Theme.font(Font.BOLD, 13));
-            g.drawString(title, padL, g.getFontMetrics().getAscent() + 2);
+            g.setFill(theme.text);
+            g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 13));
+            g.fillText(title, padL, 14);
         }
-        g.dispose();
     }
 
     private String money(double v) {
-        String cur = theme != null ? "RM" : "RM";
-        if (Math.abs(v) >= 1000) return String.format(cur + "%.0fk", v / 1000.0);
-        return String.format(cur + "%.0f", v);
+        if (Math.abs(v) >= 1000) return String.format("RM%.0fk", v / 1000.0);
+        return String.format("RM%.0f", v);
     }
 }
